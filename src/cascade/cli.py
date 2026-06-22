@@ -48,8 +48,18 @@ def ask(
         "--show-trace",
         help="Print a summary of the execution trace after the answer.",
     ),
+    verbose: bool = typer.Option(
+        False,
+        "--verbose",
+        "-v",
+        help="Enable debug-level logging for this run.",
+    ),
 ) -> None:
     """Ask Cascade a question about the workspace."""
+    if verbose:
+        import os
+        os.environ["CASCADE_LOG_LEVEL"] = "DEBUG"
+        get_settings.cache_clear()
     configure_logging()
     settings = get_settings()
 
