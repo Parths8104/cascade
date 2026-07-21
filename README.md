@@ -2,6 +2,120 @@
 
 > An observable, cost-aware tool-calling agent for navigating code repositories.
 
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Tests](https://img.shields.io/badge/tests-passing-brightgreen)
+
+## Architecture at a glance
+
+```mermaid
+flowchart TB
+    U[User Goal<br/>e.g. how does auth work?] --> CLI[Typer CLI]
+    CLI --> A[Agent Loop]
+
+    subgraph AgentLoop["🔁 Think · Act · Observe"]
+        A --> B{cost < budget?<br/>iter < max?}
+        B -- yes --> C[LLM Chat Call<br/>with tools schema]
+        C --> D{tool calls?}
+        D -- no --> E[Final Answer]
+        D -- yes --> F[Execute each tool]
+        F --> G[Append results<br/>to messages]
+        G --> B
+        B -- no --> H[Early Stop<br/>cost_limit / iter_limit]
+    end
+
+    F --> T1[list_files]
+    F --> T2[read_file]
+    F --> T3[search_code]
+
+    subgraph Safety["🛡️ Safety Layer"]
+        T1 --> S[safe_resolve<br/>workspace sandboxing]
+        T2 --> S
+        T3 --> S
+        S --> WS[(Workspace<br/>files only)]
+    end
+
+    subgraph Observability["📊 Observability"]
+        C -.records.-> TR[Execution Trace]
+        F -.records.-> TR
+        H -.records.-> TR
+        E -.records.-> TR
+        TR --> RPT[JSON report<br/>tokens · cost · latency]
+    end
+
+    style U fill:#e1f5ff,stroke:#333,color:#000
+    style E fill:#d4edda,stroke:#333,color:#000
+    style H fill:#f8d7da,stroke:#333,color:#000
+    style WS fill:#fff3cd,stroke:#333,color:#000
+```
+
+## How the agent loop reasons
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User
+    participant A as Agent
+    participant L as OpenAI LLM
+    participant T as Tools
+    participant TR as Trace
+
+    U->>A: "How does auth work in this repo?"
+    A->>L: chat(system + goal, tools=[list, read, search])
+    L-->>A: tool_call: list_files(**/*.py)
+    A->>T: execute list_files
+    T-->>A: [auth.py, db.py, ...]
+    A->>TR: record tool_call
+
+    A->>L: chat(previous + tool result)
+    L-->>A: tool_call: search_code("def login")
+    A->>T: execute search_code
+    T-->>A: auth.py:30: def login(...)
+    A->>TR: record tool_call
+
+    A->>L: chat(previous + tool result)
+    L-->>A: tool_call: read_file(auth.py, lines 25-50)
+    A->>T: execute read_file
+    T-->>A: (file contents)
+    A->>TR: record tool_call
+
+    A->>L: chat(previous + tool result)
+    L-->>A: final answer with citations
+    A->>TR: record final
+    A-->>U: Answer + full trace
+```
+
+## Three safety rails
+
+Every agent goal runs inside three independent hard limits. Any one of them can stop the loop before it burns budget or spirals into a runaway. Full rationale in [ADR-0002](./docs/decisions/0002-cost-and-iteration-limits.md).
+
+| Rail | Default | What it catches |
+|---|:---:|---|
+| **Max iterations** | 15 | Agent stuck in a think-act-think loop |
+| **Max cost (USD)** | $1.00 | Runaway spend on any single goal |
+| **Max tool output** | 8000 chars | One giant file blowing the context window |
+
+## Why typed tools?
+
+Every tool declares a Pydantic model for its arguments. The OpenAI function-calling schema is generated from that model — one source of truth for both validation and the LLM-facing schema, so they can never drift. Full rationale in [ADR-0001](./docs/decisions/0001-tool-interface.md).
+
+```
+┌─────────────────┐   generates    ┌──────────────────┐
+│  Pydantic Model │ ─────────────▶ │  OpenAI Schema   │
+│                 │                │                  │
+│  path: str      │                │  "parameters":   │
+│  start_line: int│                │    { path, ... } │
+└─────────────────┘                └──────────────────┘
+        │
+        │ validates
+        ▼
+┌─────────────────┐
+│  Tool.run(args) │
+│  → dispatches   │
+│    to _execute  │
+└─────────────────┘
+```
+
 Cascade is a code-aware AI agent: give it a goal like *"how does authentication work in this repo?"* and it uses tools to list files, search for symbols, and read code until it can answer concretely. Every step is traced, every dollar is tracked, and every tool call is sandboxed inside the workspace you point it at.
 
 The system is built around four ideas most agent demos skip:
