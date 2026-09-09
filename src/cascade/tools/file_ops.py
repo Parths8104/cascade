@@ -175,3 +175,42 @@ class SearchCodeTool(Tool[SearchCodeArgs]):
             return f"No matches for '{args.query}' in '{args.pattern}'."
 
         return "\n".join(hits)
+
+
+class CountLinesArgs(BaseModel):
+    path: str = Field(..., description="Path to the file, relative to the workspace root.")
+
+
+class CountLinesTool(Tool[CountLinesArgs]):
+    name = "count_lines"
+    description = (
+        "Return the number of lines in a file. Useful for deciding whether to "
+        "read the whole file or request a line range, and for quick size checks "
+        "without pulling the file contents into the context window."
+    )
+    args_model = CountLinesArgs
+
+    def __init__(self, workspace: Path) -> None:
+        self.workspace = workspace
+
+    def _execute(self, args: CountLinesArgs) -> str:
+        try:
+            path = safe_resolve(self.workspace, args.path)
+        except WorkspaceEscapeError as e:
+            raise ToolError(str(e)) from e
+
+        if not path.exists():
+            raise ToolError(f"File not found: {args.path}")
+        if not path.is_file():
+            raise ToolError(f"Not a regular file: {args.path}")
+
+        # Count lines without loading the whole file into memory — matters
+        # for large files where a full read would blow the byte cap that
+        # ReadFileTool enforces.
+        try:
+            with path.open("r", encoding="utf-8") as f:
+                line_count = sum(1 for _ in f)
+        except UnicodeDecodeError as e:
+            raise ToolError(f"File '{args.path}' is not valid UTF-8: {e}") from e
+
+        return f"{args.path}: {line_count} lines"
