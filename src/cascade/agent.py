@@ -26,7 +26,7 @@ from cascade.llm.client import LLMClient, LLMResponse
 from cascade.logging_config import get_logger
 from cascade.prompts import SYSTEM_PROMPT
 from cascade.tools.base import ToolError, ToolRegistry
-from cascade.tools.file_ops import ListFilesTool, ReadFileTool, SearchCodeTool
+from cascade.tools.file_ops import CountLinesTool, ListFilesTool, ReadFileTool, SearchCodeTool
 from cascade.trace import Trace
 
 log = get_logger(__name__)
@@ -63,6 +63,7 @@ class Agent:
                 ListFilesTool(workspace=workspace),
                 ReadFileTool(workspace=workspace),
                 SearchCodeTool(workspace=workspace),
+                CountLinesTool(workspace=workspace),
             ]
         )
 
