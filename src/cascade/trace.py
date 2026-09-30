@@ -114,7 +114,11 @@ class Trace:
                 kind="tool_error",
                 timestamp=time.time(),
                 duration_ms=duration_ms,
-                payload={"name": name, "arguments": arguments, "error": error},
+                payload={
+                    "name": name,
+                    "arguments": arguments,
+                    "error": error,
+                },
             )
         )
 
@@ -154,7 +158,7 @@ class Trace:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "summary": self.summary(), 
+            "summary": self.summary(),
             "events": [asdict(e) for e in self.events],
         }
 
@@ -173,18 +177,21 @@ def compare_trace_summaries(
         "events_delta": candidate["events"] - baseline["events"],
         "iterations_delta": candidate["iterations"] - baseline["iterations"],
         "prompt_tokens_delta": (
-            candidate["total_prompt_tokens"] - baseline["total_prompt_tokens"]
+            candidate["total_prompt_tokens"]
+            - baseline["total_prompt_tokens"]
         ),
         "completion_tokens_delta": (
             candidate["total_completion_tokens"]
             - baseline["total_completion_tokens"]
         ),
         "cost_usd_delta": round(
-            candidate["total_cost_usd"] - baseline["total_cost_usd"],
+            candidate["total_cost_usd"]
+            - baseline["total_cost_usd"],
             6,
         ),
         "wall_clock_sec_delta": round(
-            candidate["wall_clock_sec"] - baseline["wall_clock_sec"],
+            candidate["wall_clock_sec"]
+            - baseline["wall_clock_sec"],
             2,
         ),
     }
