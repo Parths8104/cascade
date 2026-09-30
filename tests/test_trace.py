@@ -4,8 +4,7 @@ import json
 from pathlib import Path
 
 from cascade.llm.pricing import PRICING, cost_for
-from cascade.trace import Trace
-
+from cascade.trace import Trace, compare_trace_summaries
 
 def test_cost_for_known_model() -> None:
     cost = cost_for("gpt-4o-mini", prompt_tokens=1000, completion_tokens=500)
@@ -110,3 +109,31 @@ def test_trace_serializes_to_json(tmp_path: Path) -> None:
     data = json.loads(path.read_text())
     assert data["summary"]["goal"] == "serialize test"
     assert len(data["events"]) == 1
+
+def test_compare_trace_summaries_returns_deltas() -> None:
+    baseline = {
+        "events": 5,
+        "iterations": 2,
+        "total_prompt_tokens": 1000,
+        "total_completion_tokens": 300,
+        "total_cost_usd": 0.012,
+        "wall_clock_sec": 2.5,
+    }
+
+    candidate = {
+        "events": 7,
+        "iterations": 3,
+        "total_prompt_tokens": 1200,
+        "total_completion_tokens": 250,
+        "total_cost_usd": 0.015,
+        "wall_clock_sec": 2.1,
+    }
+
+    comparison = compare_trace_summaries(baseline, candidate)
+
+    assert comparison["events_delta"] == 2
+    assert comparison["iterations_delta"] == 1
+    assert comparison["prompt_tokens_delta"] == 200
+    assert comparison["completion_tokens_delta"] == -50
+    assert comparison["cost_usd_delta"] == 0.003
+    assert comparison["wall_clock_sec_delta"] == -0.4
