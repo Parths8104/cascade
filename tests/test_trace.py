@@ -6,6 +6,7 @@ from pathlib import Path
 from cascade.llm.pricing import PRICING, cost_for
 from cascade.trace import Trace, compare_trace_summaries
 
+
 def test_cost_for_known_model() -> None:
     cost = cost_for("gpt-4o-mini", prompt_tokens=1000, completion_tokens=500)
     expected = 1000 * PRICING["gpt-4o-mini"]["input"] + 500 * PRICING["gpt-4o-mini"]["output"]
@@ -109,6 +110,7 @@ def test_trace_serializes_to_json(tmp_path: Path) -> None:
     data = json.loads(path.read_text())
     assert data["summary"]["goal"] == "serialize test"
     assert len(data["events"]) == 1
+
 
 def test_compare_trace_summaries_returns_deltas() -> None:
     baseline = {
