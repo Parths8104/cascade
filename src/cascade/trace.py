@@ -153,8 +153,38 @@ class Trace:
         }
 
     def to_dict(self) -> dict[str, Any]:
-        return {"summary": self.summary(), "events": [asdict(e) for e in self.events]}
+        return {
+            "summary": self.summary(), 
+            "events": [asdict(e) for e in self.events],
+        }
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(self.to_dict(), indent=2))
+
+
+def compare_trace_summaries(
+    baseline: dict[str, Any],
+    candidate: dict[str, Any],
+) -> dict[str, float | int]:
+    """Compare two trace summaries using candidate - baseline deltas."""
+
+    return {
+        "events_delta": candidate["events"] - baseline["events"],
+        "iterations_delta": candidate["iterations"] - baseline["iterations"],
+        "prompt_tokens_delta": (
+            candidate["total_prompt_tokens"] - baseline["total_prompt_tokens"]
+        ),
+        "completion_tokens_delta": (
+            candidate["total_completion_tokens"]
+            - baseline["total_completion_tokens"]
+        ),
+        "cost_usd_delta": round(
+            candidate["total_cost_usd"] - baseline["total_cost_usd"],
+            6,
+        ),
+        "wall_clock_sec_delta": round(
+            candidate["wall_clock_sec"] - baseline["wall_clock_sec"],
+            2,
+        ),
+    }
