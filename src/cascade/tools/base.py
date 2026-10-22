@@ -43,10 +43,13 @@ class Tool(ABC, Generic[ArgsT]):
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+
         # Fail fast if a subclass forgets to declare required attributes.
         for attr in ("name", "description", "args_model"):
             if not hasattr(cls, attr) or getattr(cls, attr) is None:
-                raise TypeError(f"{cls.__name__} must declare class attribute '{attr}'")
+                raise TypeError(
+                    f"{cls.__name__} must declare class attribute '{attr}'"
+                )
 
     def run(self, raw_args: dict[str, Any]) -> str:
         """Validate raw args and dispatch to `_execute`.
@@ -57,16 +60,29 @@ class Tool(ABC, Generic[ArgsT]):
         try:
             args = self.args_model.model_validate(raw_args)
         except ValidationError as e:
-            raise ToolError(f"Invalid arguments for {self.name}: {e}") from e
+            raise ToolError(
+                f"Invalid arguments for {self.name}: {e}"
+            ) from e
 
-        log.debug("tool_run", name=self.name, args=raw_args)
+        log.debug(
+            "tool_run",
+            name=self.name,
+            args=raw_args,
+        )
+
         try:
             return self._execute(args)
         except ToolError:
             raise
-        except Exception as e:  # noqa: BLE001 — wrap unexpected errors uniformly
-            log.warning("tool_unexpected_error", name=self.name, error=str(e))
-            raise ToolError(f"Tool '{self.name}' failed: {e}") from e
+        except Exception as e:
+            log.warning(
+                "tool_unexpected_error",
+                name=self.name,
+                error=str(e),
+            )
+            raise ToolError(
+                f"Tool '{self.name}' failed: {e}"
+            ) from e
 
     @abstractmethod
     def _execute(self, args: ArgsT) -> str:
@@ -90,12 +106,16 @@ class ToolRegistry:
 
     def __init__(self, tools: list[Tool[Any]] | None = None) -> None:
         self._tools: dict[str, Tool[Any]] = {}
-        for t in tools or []:
-            self.register(t)
+
+        for tool in tools or []:
+            self.register(tool)
 
     def register(self, tool: Tool[Any]) -> None:
         if tool.name in self._tools:
-            raise ValueError(f"Tool '{tool.name}' is already registered")
+            raise ValueError(
+                f"Tool '{tool.name}' is already registered"
+            )
+
         self._tools[tool.name] = tool
 
     def get(self, name: str) -> Tool[Any] | None:
@@ -106,4 +126,7 @@ class ToolRegistry:
 
     def to_openai_tools(self) -> list[dict[str, Any]]:
         """Serialize all registered tools to the OpenAI tools array format."""
-        return [t.to_openai_schema() for t in self._tools.values()]
+        return [
+            tool.to_openai_schema()
+            for tool in self._tools.values()
+        ]
