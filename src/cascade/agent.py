@@ -26,8 +26,13 @@ from cascade.llm.client import LLMClient, LLMResponse
 from cascade.logging_config import get_logger
 from cascade.prompts import SYSTEM_PROMPT
 from cascade.tools.base import ToolError, ToolRegistry
-from cascade.tools.file_ops import CountLinesTool, ListFilesTool, ReadFileTool, SearchCodeTool
 from cascade.tools.exec_ops import RunCommandTool
+from cascade.tools.file_ops import (
+    CountLinesTool,
+    ListFilesTool,
+    ReadFileTool,
+    SearchCodeTool,
+)
 from cascade.trace import Trace
 
 log = get_logger(__name__)
@@ -115,7 +120,11 @@ class Agent:
                 completion_tokens=response.completion_tokens,
                 content=response.content,
                 tool_calls=[
-                    {"id": tc.id, "name": tc.name, "arguments": tc.arguments_json}
+                    {
+                        "id": tc.id,
+                        "name": tc.name,
+                        "arguments": tc.arguments_json,
+                    }
                     for tc in response.tool_calls
                 ],
                 finish_reason=response.finish_reason,
@@ -125,6 +134,7 @@ class Agent:
             if not response.tool_calls:
                 final = response.content.strip() or "(no answer produced)"
                 trace.record_final(iteration, final)
+
                 return AgentResult(
                     answer=final,
                     completed=True,
@@ -134,11 +144,23 @@ class Agent:
 
             # Otherwise: execute each requested tool call.
             messages.append(response.raw_message)
-            self._execute_tool_calls(response, messages, trace, iteration)
+            self._execute_tool_calls(
+                response,
+                messages,
+                trace,
+                iteration,
+            )
 
         # Iteration limit hit without a final answer.
-        log.warning("iteration_limit_reached", max=settings.max_iterations)
-        trace.record_early_stop(settings.max_iterations, "iteration_limit")
+        log.warning(
+            "iteration_limit_reached",
+            max=settings.max_iterations,
+        )
+        trace.record_early_stop(
+            settings.max_iterations,
+            "iteration_limit",
+        )
+
         return AgentResult(
             answer="(stopped: iteration limit reached before a final answer was produced)",
             completed=False,
@@ -166,6 +188,7 @@ class Agent:
                     f"Available tools: {self.registry.names()}"
                 )
                 duration_ms = (time.perf_counter() - start) * 1000
+
                 trace.record_tool_error(
                     iteration=iteration,
                     duration_ms=duration_ms,
@@ -173,6 +196,7 @@ class Agent:
                     arguments={},
                     error=error_msg,
                 )
+
                 messages.append(
                     {
                         "role": "tool",
@@ -183,10 +207,15 @@ class Agent:
                 continue
 
             try:
-                raw_args = json.loads(tool_call.arguments_json) if tool_call.arguments_json else {}
+                raw_args = (
+                    json.loads(tool_call.arguments_json)
+                    if tool_call.arguments_json
+                    else {}
+                )
             except json.JSONDecodeError as e:
                 duration_ms = (time.perf_counter() - start) * 1000
                 error_msg = f"Could not parse tool arguments as JSON: {e}"
+
                 trace.record_tool_error(
                     iteration=iteration,
                     duration_ms=duration_ms,
@@ -194,6 +223,7 @@ class Agent:
                     arguments={"raw": tool_call.arguments_json},
                     error=error_msg,
                 )
+
                 messages.append(
                     {
                         "role": "tool",
@@ -208,6 +238,7 @@ class Agent:
             except ToolError as e:
                 duration_ms = (time.perf_counter() - start) * 1000
                 error_msg = str(e)
+
                 trace.record_tool_error(
                     iteration=iteration,
                     duration_ms=duration_ms,
@@ -215,6 +246,7 @@ class Agent:
                     arguments=raw_args,
                     error=error_msg,
                 )
+
                 messages.append(
                     {
                         "role": "tool",
@@ -244,6 +276,7 @@ class Agent:
                 arguments=raw_args,
                 output=output,
             )
+
             messages.append(
                 {
                     "role": "tool",
