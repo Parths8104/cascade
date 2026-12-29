@@ -1,11 +1,6 @@
-"""Filesystem tools for code exploration.
+"""Bounded file tools for a trusted, stationary workspace."""
 
-Every tool here is sandboxed via `safe_resolve()` — no path can escape
-the workspace root. Reads are bounded by line range and a hard byte cap
-to prevent the agent from blowing the LLM context window on a single
-large file.
-"""
-
+from collections.abc import Iterator
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -17,6 +12,19 @@ from cascade.tools.safety import WorkspaceEscapeError, safe_resolve
 # the prompt-assembly stage, but enforcing a tighter cap here gives a
 # clearer error message when the LLM tries to read a giant file.
 MAX_READ_BYTES = 200_000
+
+
+def _files(workspace: Path, pattern: str) -> Iterator[Path]:
+    if Path(pattern).anchor or ".." in Path(pattern).parts:
+        raise ToolError("Expected a workspace-relative pattern without parent traversal")
+    root = workspace.resolve()
+    for candidate in sorted(root.glob(pattern)):
+        try:
+            resolved = safe_resolve(root, str(candidate.relative_to(root)))
+            if candidate == resolved and resolved.is_file():
+                yield resolved
+        except (WorkspaceEscapeError, OSError, RuntimeError):
+            continue
 
 
 class ListFilesArgs(BaseModel):
@@ -44,13 +52,12 @@ class ListFilesTool(Tool[ListFilesArgs]):
     args_model = ListFilesArgs
 
     def __init__(self, workspace: Path) -> None:
-        self.workspace = workspace
+        self.workspace = workspace.resolve()
 
     def _execute(self, args: ListFilesArgs) -> str:
         # Glob patterns are evaluated relative to workspace; they cannot
         # escape because we list under the workspace path object.
-        paths = sorted(self.workspace.glob(args.pattern))
-        files = [p for p in paths if p.is_file()]
+        files = list(_files(self.workspace, args.pattern))
 
         if not files:
             return f"No files matched pattern '{args.pattern}'."
@@ -89,7 +96,7 @@ class ReadFileTool(Tool[ReadFileArgs]):
     args_model = ReadFileArgs
 
     def __init__(self, workspace: Path) -> None:
-        self.workspace = workspace
+        self.workspace = workspace.resolve()
 
     def _execute(self, args: ReadFileArgs) -> str:
         try:
@@ -103,10 +110,12 @@ class ReadFileTool(Tool[ReadFileArgs]):
             raise ToolError(f"Not a regular file: {args.path}")
 
         size = path.stat().st_size
-        if size > MAX_READ_BYTES and args.end_line is None:
+        if args.end_line is not None and args.end_line < args.start_line:
+            raise ToolError("end_line precedes start_line")
+        if size > MAX_READ_BYTES:
             raise ToolError(
                 f"File '{args.path}' is {size} bytes (limit {MAX_READ_BYTES}). "
-                f"Specify a line range to read part of it."
+                f"Choose a smaller file."
             )
 
         try:
@@ -146,13 +155,13 @@ class SearchCodeTool(Tool[SearchCodeArgs]):
     args_model = SearchCodeArgs
 
     def __init__(self, workspace: Path) -> None:
-        self.workspace = workspace
+        self.workspace = workspace.resolve()
 
     def _execute(self, args: SearchCodeArgs) -> str:
         query_lower = args.query.lower()
         hits: list[str] = []
 
-        for path in sorted(self.workspace.glob(args.pattern)):
+        for path in _files(self.workspace, args.pattern):
             if not path.is_file():
                 continue
             if path.stat().st_size > MAX_READ_BYTES:
@@ -191,7 +200,7 @@ class CountLinesTool(Tool[CountLinesArgs]):
     args_model = CountLinesArgs
 
     def __init__(self, workspace: Path) -> None:
-        self.workspace = workspace
+        self.workspace = workspace.resolve()
 
     def _execute(self, args: CountLinesArgs) -> str:
         try:
@@ -208,6 +217,8 @@ class CountLinesTool(Tool[CountLinesArgs]):
         # for large files where a full read would blow the byte cap that
         # ReadFileTool enforces.
         try:
+            if path.stat().st_size > MAX_READ_BYTES:
+                raise ToolError("File exceeds the size limit")
             with path.open("r", encoding="utf-8") as f:
                 line_count = sum(1 for _ in f)
         except UnicodeDecodeError as e:

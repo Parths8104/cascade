@@ -1,22 +1,5 @@
-# Sample Repo
+# Sample repository
 
-A tiny example codebase used to demo Cascade.
+The session example in auth.py uses opaque tokens and an in-memory dictionary. The SQLite example is in db.py. These files are fixtures for repository questions. Keep them separate from real credentials and application accounts.
 
-## Structure
-
-```
-sample_repo/
-├── auth.py    JWT-style session authentication
-├── db.py      SQLite connection + helpers
-└── README.md  this file
-```
-
-## Try Cascade against it
-
-From the project root:
-
-```bash
-cascade ask "How does authentication work in this codebase?" -w examples/sample_repo
-cascade ask "Where are database connections managed?" -w examples/sample_repo
-cascade ask "Is there an audit log? If so, what does it record?" -w examples/sample_repo
-```
+From the Cascade root, run `python scripts/local_demo.py`. For a provider-backed check, ask where session expiration is handled and verify the cited lines against auth.py.

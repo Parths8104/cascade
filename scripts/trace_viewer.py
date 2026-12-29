@@ -56,7 +56,9 @@ def render(trace_path: Path) -> None:
                 f"output ({payload['output_chars']} chars):\n{payload['output_preview']}"
             )
             console.print(
-                Panel(body, title=f"#{iteration} tool_call ({duration:.0f}ms)", border_style="green")
+                Panel(
+                    body, title=f"#{iteration} tool_call ({duration:.0f}ms)", border_style="green"
+                )
             )
 
         elif kind == "tool_error":

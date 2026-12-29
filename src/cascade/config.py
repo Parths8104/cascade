@@ -23,12 +23,6 @@ class Settings(BaseSettings):
         alias="CASCADE_PRIMARY_MODEL",
         description="Default model used for tool-driven steps.",
     )
-    reasoning_model: str = Field(
-        default="gpt-4o",
-        alias="CASCADE_REASONING_MODEL",
-        description="Larger model used for final synthesis or complex reasoning.",
-    )
-
     max_iterations: int = Field(
         default=15,
         alias="CASCADE_MAX_ITERATIONS",
@@ -40,7 +34,7 @@ class Settings(BaseSettings):
         default=1.00,
         alias="CASCADE_MAX_COST_USD",
         gt=0,
-        description="Hard cap on total LLM spend per goal (USD).",
+        description="Stop initiating turns after observed token cost reaches this estimate (USD).",
     )
     max_tool_output_chars: int = Field(
         default=8000,

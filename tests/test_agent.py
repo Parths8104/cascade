@@ -112,9 +112,7 @@ def test_agent_handles_invalid_tool_args(workspace: Path) -> None:
     assert "Invalid arguments" in tool_errors[0].payload["error"]
 
 
-def test_agent_stops_on_iteration_limit(
-    workspace: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_agent_stops_on_iteration_limit(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Agent that loops forever (always wants another tool) must hit the cap."""
     monkeypatch.setenv("CASCADE_MAX_ITERATIONS", "3")
     monkeypatch.setenv("CASCADE_MAX_COST_USD", "100")

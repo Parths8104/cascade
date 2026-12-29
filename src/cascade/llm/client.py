@@ -1,20 +1,11 @@
-"""Thin OpenAI client wrapper.
-
-Centralizes:
-  - API key + base URL configuration
-  - Bounded retry with exponential backoff for transient errors
-  - Uniform interface returning a normalized response object so the rest
-    of the codebase doesn't depend on the OpenAI SDK's exact shape
-
-We avoid streaming in v1 — see ADR-0002. Streaming complicates trace
-recording and error handling without changing the core agent semantics.
-"""
+"""Normalize complete responses and bound retries for rate limits and connection failures."""
 
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from openai import APIConnectionError, APIError, OpenAI, RateLimitError
+from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolParam
 
 from cascade.config import get_settings
 from cascade.logging_config import get_logger
@@ -52,7 +43,7 @@ class LLMClient:
 
     def __init__(self) -> None:
         settings = get_settings()
-        self.client = OpenAI(api_key=settings.openai_api_key)
+        self.client = OpenAI(api_key=settings.openai_api_key, timeout=45.0, max_retries=0)
 
     def chat(
         self,
@@ -69,8 +60,8 @@ class LLMClient:
             try:
                 resp = self.client.chat.completions.create(
                     model=model,
-                    messages=messages,
-                    tools=tools if tools else None,
+                    messages=cast(list[ChatCompletionMessageParam], messages),
+                    tools=cast(list[ChatCompletionToolParam], tools or []),
                     temperature=temperature,
                 )
                 return self._normalize(resp, model)
@@ -81,13 +72,14 @@ class LLMClient:
                     attempt=attempt + 1,
                     max_retries=MAX_RETRIES,
                     backoff_sec=backoff,
-                    error=str(e),
+                    error_type=type(e).__name__,
                 )
-                time.sleep(backoff)
+                if attempt + 1 < MAX_RETRIES:
+                    time.sleep(backoff)
                 backoff *= 2
             except APIError as e:
                 # 4xx — won't succeed on retry. Fail fast.
-                log.error("llm_permanent_error", error=str(e))
+                log.error("llm_permanent_error", error_type=type(e).__name__)
                 raise
 
         assert last_error is not None
@@ -112,13 +104,17 @@ class LLMClient:
         # Persist the raw message dict for re-injection — the OpenAI API
         # requires the assistant message to be echoed back with any
         # subsequent tool result messages.
-        raw_message = message.model_dump() if hasattr(message, "model_dump") else dict(message)
+        raw_message = (
+            message.model_dump(exclude_none=True)
+            if hasattr(message, "model_dump")
+            else dict(message)
+        )
 
         usage = resp.usage
         return LLMResponse(
             content=message.content or "",
             tool_calls=tool_calls,
-            finish_reason=choice.finish_reason or "stop",
+            finish_reason=choice.finish_reason or "unknown",
             model=model,
             prompt_tokens=usage.prompt_tokens if usage else 0,
             completion_tokens=usage.completion_tokens if usage else 0,

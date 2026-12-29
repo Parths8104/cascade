@@ -4,8 +4,8 @@ Demo-only: uses sqlite in-memory rather than a real Postgres instance.
 """
 
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator
 
 # A single in-process SQLite connection. Real apps would use a connection
 # pool and connect to a network database.
@@ -61,6 +61,8 @@ def transaction() -> Iterator[sqlite3.Connection]:
 def find_user_by_email(email: str) -> dict[str, str] | None:
     """Return the user row matching `email`, or None if not found."""
     conn = get_connection()
-    cursor = conn.execute("SELECT id, email, password_hash, password_salt FROM users WHERE email = ?", (email,))
+    cursor = conn.execute(
+        "SELECT id, email, password_hash, password_salt FROM users WHERE email = ?", (email,)
+    )
     row = cursor.fetchone()
     return dict(row) if row else None

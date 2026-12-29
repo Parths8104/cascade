@@ -1,19 +1,4 @@
-"""The Cascade agent loop.
-
-This is the heart of the system: a think-act-observe loop where the LLM
-plans, requests tool calls, observes results, and either iterates or
-emits a final answer.
-
-The loop enforces three safety rails, in order of severity:
-
-  1. Per-call cost > remaining budget          → stop before the call
-  2. Iteration count > max_iterations          → stop with reason
-  3. Cumulative cost > max_cost_usd            → stop with reason
-
-Tool errors are NOT fatal — they're fed back into the conversation so
-the LLM can self-correct on the next iteration. This is what
-distinguishes a real agent loop from a one-shot RAG call.
-"""
+"""Run bounded model turns, trace usage and recover from controlled tool errors."""
 
 import json
 import time
@@ -21,12 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from openai import APIError
+
 from cascade.config import get_settings
 from cascade.llm.client import LLMClient, LLMResponse
+from cascade.llm.pricing import PRICING
 from cascade.logging_config import get_logger
 from cascade.prompts import SYSTEM_PROMPT
 from cascade.tools.base import ToolError, ToolRegistry
-from cascade.tools.exec_ops import RunCommandTool
 from cascade.tools.file_ops import (
     CountLinesTool,
     ListFilesTool,
@@ -44,7 +31,7 @@ class AgentResult:
 
     answer: str
     completed: bool  # False if we stopped due to a safety rail
-    stop_reason: str  # "final" | "iteration_limit" | "cost_limit" | "no_progress"
+    stop_reason: str
     trace: Trace
 
 
@@ -70,7 +57,6 @@ class Agent:
                 ReadFileTool(workspace=workspace),
                 SearchCodeTool(workspace=workspace),
                 CountLinesTool(workspace=workspace),
-                RunCommandTool(workspace=workspace),
             ]
         )
 
@@ -88,28 +74,25 @@ class Agent:
         ]
         tools_schema = self.registry.to_openai_tools()
 
-        for iteration in range(1, settings.max_iterations + 1):
-            # Safety rail: budget exhausted.
-            if trace.total_cost_usd >= settings.max_cost_usd:
-                log.warning(
-                    "cost_limit_reached",
-                    cost_usd=trace.total_cost_usd,
-                    limit_usd=settings.max_cost_usd,
-                )
-                trace.record_early_stop(iteration, "cost_limit")
-                return AgentResult(
-                    answer="(stopped: cost limit reached before completion)",
-                    completed=False,
-                    stop_reason="cost_limit",
-                    trace=trace,
-                )
+        def stop(iteration: int, reason: str) -> AgentResult:
+            trace.record_early_stop(iteration, reason)
+            return AgentResult(f"(stopped: {reason})", False, reason, trace)
 
+        if settings.primary_model not in PRICING:
+            return stop(0, "unpriced_model")
+        for iteration in range(1, settings.max_iterations + 1):
             start = time.perf_counter()
-            response = self.llm.chat(
-                model=settings.primary_model,
-                messages=messages,
-                tools=tools_schema,
-            )
+            try:
+                response = self.llm.chat(
+                    model=settings.primary_model,
+                    messages=messages,
+                    tools=tools_schema,
+                )
+            except APIError as exc:
+                log.warning("provider_failure", error_type=type(exc).__name__)
+                return stop(iteration, "provider_error")
+            except (ValueError, IndexError, AttributeError):
+                return stop(iteration, "invalid_response")
             duration_ms = (time.perf_counter() - start) * 1000
 
             trace.record_llm(
@@ -130,9 +113,16 @@ class Agent:
                 finish_reason=response.finish_reason,
             )
 
-            # No tool calls → the model is answering directly. We're done.
+            if response.prompt_tokens + response.completion_tokens <= 0:
+                return stop(iteration, "missing_usage")
+            if response.model not in PRICING:
+                return stop(iteration, "unpriced_model")
+            if trace.total_cost_usd >= settings.max_cost_usd:
+                return stop(iteration, "cost_limit")
             if not response.tool_calls:
-                final = response.content.strip() or "(no answer produced)"
+                final = response.content.strip()
+                if response.finish_reason != "stop" or not final:
+                    return stop(iteration, "incomplete_response")
                 trace.record_final(iteration, final)
 
                 return AgentResult(
@@ -142,7 +132,12 @@ class Agent:
                     trace=trace,
                 )
 
-            # Otherwise: execute each requested tool call.
+            if response.finish_reason != "tool_calls":
+                return stop(iteration, "incomplete_response")
+            ids = [tc.id for tc in response.tool_calls]
+            if len(ids) != len(set(ids)) or not all(ids):
+                return stop(iteration, "invalid_response")
+            # Append the assistant message before any corresponding tool results.
             messages.append(response.raw_message)
             self._execute_tool_calls(
                 response,
@@ -184,8 +179,7 @@ class Agent:
 
             if tool is None:
                 error_msg = (
-                    f"Unknown tool: '{tool_call.name}'. "
-                    f"Available tools: {self.registry.names()}"
+                    f"Unknown tool: '{tool_call.name}'. Available tools: {self.registry.names()}"
                 )
                 duration_ms = (time.perf_counter() - start) * 1000
 
@@ -207,12 +201,10 @@ class Agent:
                 continue
 
             try:
-                raw_args = (
-                    json.loads(tool_call.arguments_json)
-                    if tool_call.arguments_json
-                    else {}
-                )
-            except json.JSONDecodeError as e:
+                raw_args = json.loads(tool_call.arguments_json) if tool_call.arguments_json else {}
+                if not isinstance(raw_args, dict):
+                    raise ValueError("tool input must be a JSON object")
+            except (ValueError, TypeError) as e:
                 duration_ms = (time.perf_counter() - start) * 1000
                 error_msg = f"Could not parse tool arguments as JSON: {e}"
 
@@ -262,8 +254,7 @@ class Agent:
             if len(output) > settings.max_tool_output_chars:
                 truncated = output[: settings.max_tool_output_chars]
                 output_for_llm = (
-                    truncated
-                    + f"\n\n(truncated: original was {len(output)} chars, "
+                    truncated + f"\n\n(truncated: original was {len(output)} chars, "
                     f"capped at {settings.max_tool_output_chars})"
                 )
             else:
