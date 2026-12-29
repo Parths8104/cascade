@@ -51,8 +51,7 @@ def test_custom_allowlist_overrides_default(workspace: Path) -> None:
 
 
 def test_default_allowlist_contains_expected_commands() -> None:
-    expected = {"python", "pytest", "ls", "cat", "grep", "echo"}
-    assert expected.issubset(DEFAULT_ALLOWED_COMMANDS)
+    assert {"echo", "pwd"} == DEFAULT_ALLOWED_COMMANDS
 
 
 def test_missing_binary_raises_tool_error(workspace: Path) -> None:

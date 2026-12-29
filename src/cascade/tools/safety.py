@@ -49,4 +49,12 @@ def safe_resolve(workspace: Path, requested: str) -> Path:
             f"the workspace root '{workspace_abs}'."
         ) from e
 
+    for part in candidate.relative_to(workspace_abs).parts:
+        name = part.lower()
+        if (
+            name in {".git", ".ssh", ".aws", ".venv", "traces", "id_rsa", "id_ed25519"}
+            or name.startswith(".env")
+            or name.endswith((".pem", ".key"))
+        ):
+            raise WorkspaceEscapeError("Restricted workspace path")
     return candidate

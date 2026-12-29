@@ -10,6 +10,7 @@ keywords = ["llm", "agent", "tool-use", "function-calling", "openai", "ai-engine
 
 dependencies = [
     "openai>=1.40.0",
+    "socksio>=1.0",
     "pydantic>=2.5.0",
     "pydantic-settings>=2.1.0",
     "python-dotenv>=1.0.0",

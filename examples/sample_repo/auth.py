@@ -1,4 +1,4 @@
-"""JWT-based authentication for the sample API.
+"""Token-based authentication for the sample API.
 
 This is a minimal example used to demo Cascade's code navigation —
 not a production-grade auth implementation.

@@ -43,6 +43,8 @@ class Trace:
     total_completion_tokens: int = 0
     total_cost_usd: float = 0.0
 
+    ended_at: float | None = None
+
     def record_llm(
         self,
         iteration: int,
@@ -123,6 +125,7 @@ class Trace:
         )
 
     def record_early_stop(self, iteration: int, reason: str) -> None:
+        self.ended_at = time.time()
         self.events.append(
             TraceEvent(
                 iteration=iteration,
@@ -134,6 +137,7 @@ class Trace:
         )
 
     def record_final(self, iteration: int, answer: str) -> None:
+        self.ended_at = time.time()
         self.events.append(
             TraceEvent(
                 iteration=iteration,
@@ -153,7 +157,7 @@ class Trace:
             "total_prompt_tokens": self.total_prompt_tokens,
             "total_completion_tokens": self.total_completion_tokens,
             "total_cost_usd": round(self.total_cost_usd, 6),
-            "wall_clock_sec": round(time.time() - self.started_at, 2),
+            "wall_clock_sec": round((self.ended_at or time.time()) - self.started_at, 2),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -176,22 +180,16 @@ def compare_trace_summaries(
     return {
         "events_delta": candidate["events"] - baseline["events"],
         "iterations_delta": candidate["iterations"] - baseline["iterations"],
-        "prompt_tokens_delta": (
-            candidate["total_prompt_tokens"]
-            - baseline["total_prompt_tokens"]
-        ),
+        "prompt_tokens_delta": (candidate["total_prompt_tokens"] - baseline["total_prompt_tokens"]),
         "completion_tokens_delta": (
-            candidate["total_completion_tokens"]
-            - baseline["total_completion_tokens"]
+            candidate["total_completion_tokens"] - baseline["total_completion_tokens"]
         ),
         "cost_usd_delta": round(
-            candidate["total_cost_usd"]
-            - baseline["total_cost_usd"],
+            candidate["total_cost_usd"] - baseline["total_cost_usd"],
             6,
         ),
         "wall_clock_sec_delta": round(
-            candidate["wall_clock_sec"]
-            - baseline["wall_clock_sec"],
+            candidate["wall_clock_sec"] - baseline["wall_clock_sec"],
             2,
         ),
     }

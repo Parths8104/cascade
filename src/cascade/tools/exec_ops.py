@@ -8,24 +8,8 @@ from cascade.tools.base import Tool, ToolError
 
 log = get_logger(__name__)
 
-# Commands the agent is allowed to invoke. Read-only or self-contained
-# tools only — nothing that mutates the environment outside the workspace.
-DEFAULT_ALLOWED_COMMANDS: frozenset[str] = frozenset(
-    {
-        "python",
-        "python3",
-        "pytest",
-        "ls",
-        "cat",
-        "head",
-        "tail",
-        "wc",
-        "grep",
-        "find",
-        "echo",
-        "pwd",
-    }
-)
+# This optional trusted-code utility is excluded from the model's default registry.
+DEFAULT_ALLOWED_COMMANDS: frozenset[str] = frozenset({"echo", "pwd"})
 
 # Hard limits enforced regardless of caller-supplied values.
 MAX_TIMEOUT_SEC = 60
@@ -54,14 +38,7 @@ class RunCommandArgs(BaseModel):
 
 class RunCommandTool(Tool[RunCommandArgs]):
     name = "run_command"
-    description = (
-        "Execute a shell command inside the workspace and return its stdout and "
-        "stderr. Only commands in the allowlist are permitted (python, pytest, "
-        "ls, cat, head, tail, wc, grep, find, echo, pwd). Arguments are passed "
-        "as a list — no shell interpolation. Useful for running tests, checking "
-        "file contents, or inspecting the workspace beyond what the file tools "
-        "expose."
-    )
+    description = "Run an explicitly allowed executable. Trusted local use only."
     args_model = RunCommandArgs
 
     def __init__(
@@ -70,7 +47,9 @@ class RunCommandTool(Tool[RunCommandArgs]):
         allowed_commands: frozenset[str] | None = None,
     ) -> None:
         self.workspace = workspace
-        self.allowed_commands = allowed_commands or DEFAULT_ALLOWED_COMMANDS
+        self.allowed_commands = (
+            DEFAULT_ALLOWED_COMMANDS if allowed_commands is None else allowed_commands
+        )
 
     def _execute(self, args: RunCommandArgs) -> str:
         if args.command not in self.allowed_commands:
@@ -85,6 +64,7 @@ class RunCommandTool(Tool[RunCommandArgs]):
         try:
             result = subprocess.run(
                 argv,
+                stdin=subprocess.DEVNULL,
                 cwd=self.workspace,
                 capture_output=True,
                 text=True,
@@ -96,14 +76,11 @@ class RunCommandTool(Tool[RunCommandArgs]):
             )
         except subprocess.TimeoutExpired as e:
             raise ToolError(
-                f"Command '{args.command}' exceeded {args.timeout_sec}s timeout "
-                f"and was terminated."
+                f"Command '{args.command}' exceeded {args.timeout_sec}s timeout and was terminated."
             ) from e
         except FileNotFoundError as e:
             # Command was on the allowlist but not installed on this system.
-            raise ToolError(
-                f"Command '{args.command}' is not installed on this system: {e}"
-            ) from e
+            raise ToolError(f"Command '{args.command}' is not installed on this system: {e}") from e
 
         stdout = _truncate(result.stdout)
         stderr = _truncate(result.stderr)
